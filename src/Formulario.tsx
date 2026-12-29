@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { CircleCheck, Send } from "lucide-react";
-import { agoraLocal, EMPRESA, GRAVIDADES, SEM_EQUIPE, SETORES, TIPOS, validar, type Envio, type Equipe, type Erros, type Pessoa } from "../shared/comunicado";
+import { BriefcaseMedical, Car, CircleCheck, HardHat, Send, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { agoraLocal, GRAVIDADES, SEM_EQUIPE, SETORES, TIPOS, validar, type Envio, type Equipe, type Erros, type Pessoa } from "../shared/comunicado";
 import { buscarEquipes, buscarPessoas, enviar, ErroApi } from "./api";
-import { Busca, Campo, Logo, Opcoes } from "./campos";
+import { Busca, Campo, Escolhido, iniciais, Opcoes } from "./campos";
 import Codigo from "./Codigo";
+import Moldura, { TEXTO, TITULO } from "./Moldura";
 
 const GESTAO = "https://gestao-de-acidentalidade.vercel.app/#comunicados";
 
@@ -23,10 +24,21 @@ const vazio = (): Envio => ({
 const detalhePessoa = (p: Pessoa) => [p.cargo, p.base, p.chapa && `chapa ${p.chapa}`].filter(Boolean).join(" · ");
 const detalheEquipe = (e: Equipe) => [e.setor, e.base].filter(Boolean).join(" · ");
 const ORDEM: (keyof Envio)[] = ["responsavelNome", "responsavelCargo", "tipo", "gravidade", "local", "data", "hora", "colaboradorNome", "equipe", "setor", "atividade", "lesao", "descricao", "afastamento"];
+const ICONES: Record<string, LucideIcon> = { "Sinistro de trânsito": Car, "Típico": HardHat, "Incidente": TriangleAlert, "Primeiros Socorros": BriefcaseMedical };
+const ETAPAS: { id: string; nome: string; campos: (keyof Envio)[] }[] = [
+  { id: "parte-comunicante", nome: "Comunicante", campos: ["responsavelNome", "responsavelCargo"] },
+  { id: "parte-ocorrencia", nome: "Ocorrência", campos: ["tipo", "gravidade", "local", "data", "hora"] },
+  { id: "parte-colaborador", nome: "Colaborador", campos: ["colaboradorNome", "equipe", "setor", "atividade"] },
+  { id: "parte-relato", nome: "Relato", campos: ["lesao", "descricao", "afastamento"] },
+];
 
 export default function Formulario() {
   const [d, setD] = useState<Envio>(vazio);
-  const [equipeOk, setEquipeOk] = useState(false);
+  // itens escolhidos no cadastro; null = texto digitado
+  const [resp, setResp] = useState<Pessoa | null>(null);
+  const [colab, setColab] = useState<Pessoa | null>(null);
+  const [equipe, setEquipe] = useState<Equipe | null>(null);
+  const [trocando, setTrocando] = useState<keyof Envio | null>(null);
   const [erros, setErros] = useState<Erros>({});
   const [falha, setFalha] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -48,7 +60,7 @@ export default function Formulario() {
     const n = Object.keys(e).length;
     setFalha(n === 1 ? "Falta conferir 1 campo." : `Falta conferir ${n} campos.`);
     const primeiro = ORDEM.find((k) => e[k]);
-    if (primeiro) requestAnimationFrame(() => {
+    if (primeiro) setTimeout(() => {
       const el = document.getElementById(primeiro);
       el?.focus({ preventScroll: true });
       el?.scrollIntoView({ block: "center" });
@@ -77,7 +89,9 @@ export default function Formulario() {
   function recomecar() {
     // mantém quem está comunicando; o resto começa em branco
     setD((a) => ({ ...vazio(), responsavelNome: a.responsavelNome, responsavelCargo: a.responsavelCargo, responsavelChapa: a.responsavelChapa }));
-    setEquipeOk(false);
+    setColab(null);
+    setEquipe(null);
+    setTrocando(null);
     setErros({});
     setFalha("");
     setFeito(null);
@@ -86,53 +100,53 @@ export default function Formulario() {
 
   if (feito)
     return (
-      <main className="centro">
-        <div className="caixa" role="status">
-          <CircleCheck className="ok" size={52} />
-          <div>
-            <h1>Comunicado enviado</h1>
-            <p>Ele já aparece no Gestão de Sinistro, onde você pode acompanhar e baixar o PDF.</p>
+      <Moldura titulo="Comunicado enviado" texto="Ele já aparece no Gestão de Sinistro, onde você pode acompanhar e baixar o PDF.">
+        <div className="meio">
+          <div className="caixa recibo" role="status">
+            <CircleCheck className="ok" size={56} strokeWidth={1.5} />
+            <p className="numero"><small>Número do comunicado</small>{String(feito.numero).padStart(4, "0")}/{feito.criadoEm.slice(0, 4)}</p>
+            <dl>
+              <dt>Colaborador</dt><dd>{d.colaboradorNome}</dd>
+              <dt>Tipo</dt><dd>{d.tipo}, {d.gravidade.toLowerCase()}</dd>
+              <dt>Quando</dt><dd>{d.data.split("-").reverse().join("/")} às {d.hora}</dd>
+            </dl>
+            <a className="btn primario" href={GESTAO}>Abrir o Gestão de Sinistro</a>
+            <button className="btn" onClick={recomecar}>Fazer outro comunicado</button>
           </div>
-          <p className="numero"><small>Número do comunicado</small>{String(feito.numero).padStart(4, "0")}/{feito.criadoEm.slice(0, 4)}</p>
-          <a className="btn primario" href={GESTAO}>Abrir o Gestão de Sinistro</a>
-          <button className="btn" onClick={recomecar}>Fazer outro comunicado</button>
         </div>
-      </main>
+      </Moldura>
     );
 
   const texto = (k: "local" | "atividade" | "lesao" | "responsavelCargo", max: number, dica = "") => (
     <input id={k} className="entrada" value={d[k]} maxLength={max} placeholder={dica} onChange={(e) => mudar({ [k]: e.target.value })} aria-invalid={!!erros[k]} aria-describedby={erros[k] ? `${k}-erro` : undefined} />
   );
   const semEquipe = d.equipe === SEM_EQUIPE;
+  const pendentes = validar(d).erros;
+  const etapas = ETAPAS.map((e) => ({ id: e.id, nome: e.nome, faltam: e.campos.filter((k) => pendentes[k]).length }));
 
   return (
-    <>
-      <header className="topo">
-        <Logo altura={34} />
-        <div>
-          <h1>Comunicado de Sinistros</h1>
-          <p>Empresa: {EMPRESA}</p>
-        </div>
-      </header>
+    <Moldura titulo={TITULO} texto={TEXTO} etapas={etapas}>
       <form className="folha" onSubmit={mandar} noValidate>
-        <section>
+        <section id="parte-comunicante">
           <h2>Quem está comunicando</h2>
-          <div className="grade">
-            <Campo id="responsavelNome" rotulo="Nome do responsável" erro={erros.responsavelNome}>
-              <Busca<Pessoa> id="responsavelNome" valor={d.responsavelNome} confirmado={!!d.responsavelChapa} buscar={buscarPessoas} chave={(p) => p.chapa!} titulo={(p) => p.nome} detalhe={detalhePessoa} dica="Digite o nome ou a chapa" erro={erros.responsavelNome}
-                aoDigitar={(v) => mudar(d.responsavelChapa ? { responsavelNome: v, responsavelChapa: null, responsavelCargo: "" } : { responsavelNome: v })}
-                aoEscolher={(p) => mudar({ responsavelNome: p.nome, responsavelChapa: p.chapa, responsavelCargo: p.cargo })} />
-            </Campo>
-            <Campo id="responsavelCargo" rotulo="Cargo do responsável" erro={erros.responsavelCargo}>{texto("responsavelCargo", 120, "Preenchido pelo cadastro")}</Campo>
-          </div>
+          <Campo id="responsavelNome" rotulo="Nome do responsável" erro={erros.responsavelNome}>
+            {resp ? (
+              <Escolhido id="responsavelNome" marca={iniciais(resp.nome)} titulo={resp.nome} detalhe={detalhePessoa(resp)} aoTrocar={() => { setResp(null); setTrocando("responsavelNome"); mudar({ responsavelNome: "", responsavelChapa: null, responsavelCargo: "" }); }} />
+            ) : (
+              <Busca<Pessoa> id="responsavelNome" valor={d.responsavelNome} focar={trocando === "responsavelNome"} buscar={buscarPessoas} chave={(p) => p.chapa!} titulo={(p) => p.nome} detalhe={detalhePessoa} dica="Digite o nome ou a chapa" erro={erros.responsavelNome}
+                aoDigitar={(v) => mudar({ responsavelNome: v })}
+                aoEscolher={(p) => { setResp(p); mudar({ responsavelNome: p.nome, responsavelChapa: p.chapa, responsavelCargo: p.cargo }); }} />
+            )}
+          </Campo>
+          {!resp?.cargo && <Campo id="responsavelCargo" rotulo="Cargo do responsável" erro={erros.responsavelCargo}>{texto("responsavelCargo", 120, "Preenchido ao escolher o nome")}</Campo>}
         </section>
 
-        <section>
+        <section id="parte-ocorrencia">
           <h2>O que aconteceu</h2>
-          <Opcoes id="tipo" rotulo="Tipo" opcoes={TIPOS} valor={d.tipo} aoMudar={(tipo) => mudar({ tipo })} erro={erros.tipo} />
-          <Opcoes id="gravidade" rotulo="Gravidade" opcoes={GRAVIDADES} valor={d.gravidade} aoMudar={(gravidade) => mudar({ gravidade })} erro={erros.gravidade} />
+          <Opcoes id="tipo" rotulo="Tipo" estilo="blocos" icones={ICONES} opcoes={TIPOS} valor={d.tipo} aoMudar={(tipo) => mudar({ tipo })} erro={erros.tipo} />
+          <Opcoes id="gravidade" rotulo="Gravidade" estilo="escala" opcoes={GRAVIDADES} valor={d.gravidade} aoMudar={(gravidade) => mudar({ gravidade })} erro={erros.gravidade} />
           <Campo id="local" rotulo="Local" erro={erros.local}>{texto("local", 200, "Cidade, endereço ou ponto de referência")}</Campo>
-          <div className="grade igual">
+          <div className="grade">
             <Campo id="data" rotulo="Data" erro={erros.data}>
               <input id="data" type="date" className="entrada" value={d.data} max={agoraLocal().data} onChange={(e) => mudar({ data: e.target.value })} aria-invalid={!!erros.data} aria-describedby={erros.data ? "data-erro" : undefined} />
             </Campo>
@@ -142,27 +156,39 @@ export default function Formulario() {
           </div>
         </section>
 
-        <section>
+        <section id="parte-colaborador">
           <h2>Colaborador envolvido</h2>
           <Campo id="colaboradorNome" rotulo="Nome do colaborador" erro={erros.colaboradorNome}>
-            <Busca<Pessoa> id="colaboradorNome" valor={d.colaboradorNome} confirmado={!!d.colaboradorChapa} buscar={buscarPessoas} chave={(p) => p.chapa!} titulo={(p) => p.nome} detalhe={detalhePessoa} dica="Digite o nome ou a chapa" erro={erros.colaboradorNome}
-              aoDigitar={(v) => mudar({ colaboradorNome: v, colaboradorChapa: null })}
-              aoEscolher={(p) => mudar({ colaboradorNome: p.nome, colaboradorChapa: p.chapa, ...(!equipeOk && p.setor ? { setor: p.setor } : {}) })} />
+            {colab ? (
+              <Escolhido id="colaboradorNome" marca={iniciais(colab.nome)} titulo={colab.nome} detalhe={detalhePessoa(colab)} aoTrocar={() => { setColab(null); setTrocando("colaboradorNome"); mudar({ colaboradorNome: "", colaboradorChapa: null }); }} />
+            ) : (
+              <Busca<Pessoa> id="colaboradorNome" valor={d.colaboradorNome} focar={trocando === "colaboradorNome"} buscar={buscarPessoas} chave={(p) => p.chapa!} titulo={(p) => p.nome} detalhe={detalhePessoa} dica="Digite o nome ou a chapa" erro={erros.colaboradorNome}
+                aoDigitar={(v) => mudar({ colaboradorNome: v })}
+                aoEscolher={(p) => { setColab(p); mudar({ colaboradorNome: p.nome, colaboradorChapa: p.chapa, ...(!equipe && p.setor ? { setor: p.setor } : {}) }); }} />
+            )}
           </Campo>
           <Campo id="equipe" rotulo="Equipe" erro={erros.equipe}>
-            <Busca<Equipe> id="equipe" valor={d.equipe} confirmado={equipeOk || semEquipe} desativado={semEquipe} buscar={buscarEquipes} chave={(e) => e.prefixo} titulo={(e) => e.prefixo} detalhe={detalheEquipe} dica="Digite parte do prefixo" erro={erros.equipe}
-              aoDigitar={(v) => { mudar({ equipe: v }); setEquipeOk(false); }}
-              aoEscolher={(e) => { mudar({ equipe: e.prefixo, ...(e.setor ? { setor: e.setor } : {}) }); setEquipeOk(true); }} />
-            <label className="caixinha">
-              <input type="checkbox" checked={semEquipe} onChange={(e) => { mudar({ equipe: e.target.checked ? SEM_EQUIPE : "" }); setEquipeOk(false); }} />
-              O colaborador não faz parte de uma equipe
-            </label>
+            {equipe ? (
+              <Escolhido id="equipe" marca={<Users size={20} />} titulo={equipe.prefixo} detalhe={detalheEquipe(equipe)} aoTrocar={() => { setEquipe(null); setTrocando("equipe"); mudar({ equipe: "" }); }} />
+            ) : (
+              <>
+                {!semEquipe && (
+                  <Busca<Equipe> id="equipe" valor={d.equipe} focar={trocando === "equipe"} buscar={buscarEquipes} chave={(e) => e.prefixo} titulo={(e) => e.prefixo} detalhe={detalheEquipe} dica="Digite parte do prefixo" erro={erros.equipe}
+                    aoDigitar={(v) => mudar({ equipe: v })}
+                    aoEscolher={(e) => { setEquipe(e); mudar({ equipe: e.prefixo, ...(e.setor ? { setor: e.setor } : {}) }); }} />
+                )}
+                <label className="caixinha">
+                  <input type="checkbox" checked={semEquipe} onChange={(e) => { setTrocando(null); mudar({ equipe: e.target.checked ? SEM_EQUIPE : "" }); }} />
+                  O colaborador não faz parte de uma equipe
+                </label>
+              </>
+            )}
           </Campo>
           <Opcoes id="setor" rotulo="Setor" opcoes={SETORES} valor={d.setor} aoMudar={(setor) => mudar({ setor })} erro={erros.setor} ajuda="Preenchido pela equipe. Mude se estiver diferente." />
           <Campo id="atividade" rotulo="Tipo de atividade" erro={erros.atividade}>{texto("atividade", 200, "Ex.: poda, deslocamento, troca de poste")}</Campo>
         </section>
 
-        <section>
+        <section id="parte-relato">
           <h2>Lesão e relato</h2>
           <Campo id="lesao" rotulo="Tipo e local da lesão" erro={erros.lesao}>{texto("lesao", 300, "Ex.: corte na mão direita, ou sem lesão")}</Campo>
           <Campo id="descricao" rotulo="Descrição do acidente" erro={erros.descricao} ajuda={d.descricao.length > 4000 ? `${5000 - d.descricao.length} caracteres restantes` : undefined}>
@@ -173,10 +199,10 @@ export default function Formulario() {
 
         <div className="envio">
           {falha && <p className="erro" role="alert">{falha}</p>}
-          <button className="btn primario" disabled={enviando}><Send size={18} /> {enviando ? "Enviando…" : "Enviar comunicado"}</button>
+          <button className="btn primario grande" disabled={enviando}><Send size={18} /> {enviando ? "Enviando…" : "Enviar comunicado"}</button>
         </div>
       </form>
       {expirou && <Codigo compacto aoEntrar={() => { setExpirou(false); void mandar(); }} />}
-    </>
+    </Moldura>
   );
 }

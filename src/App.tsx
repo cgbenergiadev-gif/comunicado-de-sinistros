@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ErroApi, verAcesso } from "./api";
 import Codigo from "./Codigo";
 import Formulario from "./Formulario";
-import { Logo } from "./campos";
+import Moldura, { TEXTO, TITULO } from "./Moldura";
 
 type Estado = "verificando" | "codigo" | "liberado" | "falha";
 
@@ -23,17 +23,20 @@ export default function App() {
   }, []);
   useEffect(() => void verificar(), [verificar]);
 
-  if (estado === "verificando") return <main className="centro" role="status">Carregando…</main>;
-  if (estado === "falha")
-    return (
-      <main className="centro">
-        <div className="caixa">
-          <Logo />
-          <p>{falha}</p>
-          <button className="btn" onClick={verificar}>Tentar de novo</button>
-        </div>
-      </main>
-    );
-  if (estado === "codigo") return <Codigo aoEntrar={() => setEstado("liberado")} />;
-  return <Formulario />;
+  if (estado === "liberado") return <Formulario />;
+  return (
+    <Moldura titulo={TITULO} texto={TEXTO}>
+      <div className="meio">
+        {estado === "verificando" && <p role="status" className="ajuda">Carregando…</p>}
+        {estado === "codigo" && <Codigo aoEntrar={() => setEstado("liberado")} />}
+        {estado === "falha" && (
+          <div className="caixa" role="alert">
+            <h2>Não foi possível abrir</h2>
+            <p>{falha}</p>
+            <button className="btn primario" onClick={verificar}>Tentar de novo</button>
+          </div>
+        )}
+      </div>
+    </Moldura>
+  );
 }
