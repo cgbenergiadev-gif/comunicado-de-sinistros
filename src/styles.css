@@ -157,7 +157,8 @@ input[type="date"], input[type="time"] { -webkit-appearance: none; appearance: n
 @media (max-width: 640px) {
   .blocos { grid-template-columns: 1fr 1fr; }
   .blocos .opcao { min-height: 100px; gap: 16px; }
-  .escala .opcao { font-size: 14px; gap: 6px; min-height: 52px; }
+  .escala { grid-template-columns: 1fr 1.4fr 1fr 1fr; gap: 2px; padding: 4px; }
+  .escala .opcao { font-size: 14px; gap: 6px; min-height: 52px; padding-inline: 4px; }
   .folha h2 { font-size: 24px; }
   .btn.grande { width: 100%; }
 }
